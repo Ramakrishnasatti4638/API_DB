@@ -186,6 +186,43 @@ describe('GET /orders', () => {
     expect(p4.body).toEqual({ result: [], total: 5 });
   });
 
+  describe('BUG-0004 regression: page 1 is the first page', () => {
+    let ids: string[]; // newest first
+    beforeEach(async () => {
+      for (let i = 0; i < 5; i++) await request(app).post('/orders').send(validBody);
+      const rows = db.prepare('SELECT id FROM orders ORDER BY id').all() as { id: string }[];
+      rows.forEach((r, i) =>
+        db.prepare('UPDATE orders SET created_at = ? WHERE id = ?').run(`2024-01-0${i + 1}T00:00:00.000Z`, r.id),
+      );
+      ids = (db.prepare('SELECT id FROM orders ORDER BY created_at DESC').all() as { id: string }[]).map((r) => r.id);
+    });
+    const get = async (qs: string) => (await request(app).get(`/orders?${qs}`)).body;
+
+    it('page 1 returns the newest orders', async () => {
+      const body = await get('page=1&pageSize=2');
+      expect(body.result.map((o: { id: string }) => o.id)).toEqual(ids.slice(0, 2));
+      expect(body.total).toBe(5);
+    });
+
+    it('pages 2-4 continue and end empty; all pages cover each order once', async () => {
+      const all: string[] = [];
+      for (const p of [1, 2, 3]) all.push(...(await get(`page=${p}&pageSize=2`)).result.map((o: { id: string }) => o.id));
+      expect(all).toEqual(ids);
+      expect(await get('page=4&pageSize=2')).toEqual({ result: [], total: 5 });
+    });
+
+    it('page 1 with pageSize >= total returns everything', async () => {
+      expect((await get('page=1&pageSize=10')).result).toHaveLength(5);
+    });
+
+    it('page 1 with status filter returns first filtered orders', async () => {
+      db.prepare("UPDATE orders SET status = 'Shipped' WHERE id IN (?, ?, ?)").run(ids[1], ids[2], ids[4]);
+      const body = await get('page=1&pageSize=2&status=Shipped');
+      expect(body.result.map((o: { id: string }) => o.id)).toEqual([ids[1], ids[2]]);
+      expect(body.total).toBe(3);
+    });
+  });
+
   it('filters by status', async () => {
     await request(app).post('/orders').send(validBody);
     await request(app).post('/orders').send(validBody);
