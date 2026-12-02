@@ -186,6 +186,47 @@ describe('GET /orders', () => {
     expect(p4.body).toEqual({ result: [], total: 5 });
   });
 
+  describe('BUG-0003 pagination regression', () => {
+    const seed = (n: number) => {
+      const ins = db.prepare(
+        "INSERT INTO orders (id, customer_id, total_amount, status, created_at) VALUES (?, 'c', 1, ?, ?)",
+      );
+      for (let i = 1; i <= n; i++) {
+        ins.run(`o${i}`, i % 2 === 0 ? 'Shipped' : 'Pending', `2024-01-0${i}T00:00:00.000Z`);
+      }
+    };
+    const ids = (res: request.Response) => res.body.result.map((o: { id: string }) => o.id);
+
+    it('page=1 returns the newest orders', async () => {
+      seed(5);
+      const res = await request(app).get('/orders?page=1&pageSize=2');
+      expect(ids(res)).toEqual(['o5', 'o4']);
+    });
+
+    it('later pages continue and past-the-end is empty', async () => {
+      seed(5);
+      const get = (p: number) => request(app).get(`/orders?page=${p}&pageSize=2`);
+      const [p1, p2, p3, p4] = [await get(1), await get(2), await get(3), await get(4)];
+      expect(ids(p2)).toEqual(['o3', 'o2']);
+      expect(ids(p3)).toEqual(['o1']);
+      expect(p4.body).toEqual({ result: [], total: 5 });
+      expect([...ids(p1), ...ids(p2), ...ids(p3)].sort()).toEqual(['o1', 'o2', 'o3', 'o4', 'o5']);
+    });
+
+    it('page=1 with large pageSize returns everything', async () => {
+      seed(5);
+      const res = await request(app).get('/orders?page=1&pageSize=10');
+      expect(ids(res)).toEqual(['o5', 'o4', 'o3', 'o2', 'o1']);
+    });
+
+    it('page=1 with status filter returns the first filtered orders', async () => {
+      seed(5);
+      const res = await request(app).get('/orders?page=1&pageSize=1&status=Pending');
+      expect(ids(res)).toEqual(['o5']);
+      expect(res.body.total).toBe(3);
+    });
+  });
+
   it('filters by status', async () => {
     await request(app).post('/orders').send(validBody);
     await request(app).post('/orders').send(validBody);
