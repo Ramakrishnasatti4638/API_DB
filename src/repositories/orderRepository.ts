@@ -72,7 +72,7 @@ export class OrderRepository {
     const params: unknown[] = status === undefined ? [] : [status];
     const rows = this.db
       .prepare(`SELECT * FROM orders ${where} ORDER BY created_at DESC, id LIMIT ? OFFSET ?`)
-      .all(...params, pageSize, page * pageSize) as OrderRow[];
+      .all(...params, pageSize, (page - 1) * pageSize) as OrderRow[];
     if (rows.length === 0) return [];
     const placeholders = rows.map(() => '?').join(',');
     const items = this.db
