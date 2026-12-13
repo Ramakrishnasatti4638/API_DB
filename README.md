@@ -36,3 +36,16 @@ npx vitest run
 - `src/models/order.ts` – order types.
 - `docs/openapi.yaml` – OpenAPI 3 specification for the HTTP API.
 - `tests/orders.spec.ts` – Vitest + supertest integration tests.
+
+## Web app (orders dashboard)
+
+`web/` is a Vite + React + TypeScript app with an orders dashboard: a Syncfusion Data Grid (filtering, paging, Excel export), a revenue-by-month column chart, and a week-view Scheduler of deliveries. It uses the Syncfusion Material 3 theme and reads from `GET /orders` (proxied to `localhost:3000` in dev).
+
+Because the API has no delivery date, deliveries are planned 3 days after `createdAt`. Without a Syncfusion license key, the components show a trial banner.
+
+```bash
+cd web && npm install
+npm run dev     # start the API first (npm run dev in the repo root)
+npm test
+npm run build
+```
